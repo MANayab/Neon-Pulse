@@ -29,6 +29,7 @@ var haptics := true
 var boost_until := 0.0
 var judge_time := -9.0
 var grind_beat := 0
+var dash := 0.0
 var pops: Array[Label3D] = []
 var pop_i := 0
 const L := 4 * BEAT * SPEED # rail length
@@ -50,23 +51,12 @@ func _ready() -> void:
 		pops.append(p)
 	music.stream = _song()
 	add_child(music)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	var b := 12
-	var i := 0
-	while b < BARS * 4 - 8:
-		var kind: String = ["jump", "slide", "lane"][rng.randi() % 3]
-		if i % 8 == 4:
-			kind = "rail"
-		elif i % 12 == 9:
-			kind = "pad"
-		var l := rng.randi() % 3
-		var node := _make(kind, l)
+	var map: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/beatmaps/charminar_nights.json"))
+	for row in map.notes:
+		var node := _make(row[1], int(row[2]))
 		node.visible = false
 		add_child(node)
-		notes.append({"t": b * BEAT, "kind": kind, "lane": l, "node": node, "hit": 9.0, "done": false})
-		b += 6 if kind == "rail" else 2
-		i += 1
+		notes.append({"t": row[0] * BEAT, "kind": row[1], "lane": int(row[2]), "node": node, "hit": 9.0, "done": false})
 	music.play()
 
 func _neon(parent: Node, size: Vector3, pos: Vector3, color: Color, roll := 0.0) -> void:
@@ -120,6 +110,22 @@ func _make(kind: String, lane_i: int) -> Node3D:
 		text.modulate = GOLD
 		text.position = Vector3(x, 1.6, 0)
 		node.add_child(text)
+	elif kind == "orb":
+		var orb := _cyl(node, 0.45, 0.45, 0.2, Vector3(x, 1.2, 0), GOLD, 2.5)
+		orb.rotation.x = PI / 2
+		_neon(node, Vector3(0.6, 0.6, 0.05), Vector3(x, 1.2, 0), CYAN, PI / 4)
+	elif kind == "wall":
+		var wx := x * 1.55
+		_neon(node, Vector3(0.15, 2.4, 2 * BEAT * SPEED), Vector3(wx, 1.6, -BEAT * SPEED), Color("5a1a9a"))
+		for k in 6:
+			_neon(node, Vector3(0.25, 0.15, 1.5), Vector3(wx, 1.6, -k * 3.0), CYAN)
+	elif kind == "dash":
+		for y in [0.3, 1.1, 1.9, 2.7]:
+			_neon(node, Vector3(7.0, 0.08, 0.08), Vector3(0, y, 0), Color("b040ff"))
+		for l in 3:
+			for k in [-0.25, 0.25]:
+				for side in [-1, 1]:
+					_neon(node, Vector3(0.6, 0.1, 0.08), Vector3((l - 1) * 2.4 + k, 1.5 + side * 0.2, 0.1), Color.WHITE, -side * 0.7)
 	else:
 		for l in 3:
 			var px := (l - 1) * 2.4
@@ -245,11 +251,14 @@ func _act(a: String) -> void:
 	elif a == "slide":
 		slide = 0.5
 		air = 0
+	elif a == "dash":
+		dash = 0.45
 	elif a == "left" or a == "right":
 		lane = clampi(lane + (1 if a == "right" else -1), 0, 2)
 		lane_time = t
 	for n in notes:
-		var match_kind: bool = n.kind == a or (n.kind == "rail" and a == "jump" and lane == n.lane)
+		var here: bool = lane == n.lane
+		var match_kind: bool = n.kind == a or (here and a == "jump" and n.kind in ["rail", "wall"]) or (here and a == "grab" and n.kind in ["rail", "orb"])
 		if not n.done and match_kind and absf(t - n.t) <= 0.14:
 			n.hit = absf(t - n.t)
 			break
@@ -278,6 +287,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			_act("jump")
 		elif e.position.distance_to(hud.slide_pos()) < 110:
 			_act("slide")
+		elif e.position.distance_to(hud.dash_pos()) < 95:
+			_act("dash")
+		elif e.position.distance_to(hud.grab_pos()) < 95:
+			_act("grab")
 		else:
 			touch_start[e.index] = e.position
 	elif e is InputEventScreenTouch:
@@ -294,7 +307,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			touch_start.erase(e.index)
 			hud.knob = Vector2.ZERO
 	elif e is InputEventKey and e.pressed and not e.echo:
-		var keys := {KEY_UP: "jump", KEY_DOWN: "slide", KEY_LEFT: "left", KEY_RIGHT: "right"}
+		var keys := {KEY_UP: "jump", KEY_DOWN: "slide", KEY_LEFT: "left", KEY_RIGHT: "right", KEY_D: "dash", KEY_SPACE: "grab"}
 		if keys.has(e.keycode):
 			_act(keys[e.keycode])
 
@@ -330,8 +343,10 @@ func _judge(n: Dictionary) -> void:
 		combo += 1
 		energy = minf(1.0, energy + 0.05)
 		_add(points)
-		if n.kind == "rail":
+		if n.kind in ["rail", "wall"]:
 			grind_beat = 1
+		if n.kind == "orb":
+			n.node.hide()
 
 func _process(delta: float) -> void:
 	if over or paused:
@@ -339,12 +354,15 @@ func _process(delta: float) -> void:
 	var t := _now()
 	air -= delta
 	slide -= delta
+	dash -= delta
 	var height := sin(clampf(air / 0.5, 0, 1) * PI) * 1.8
 	var grinding := false
+	runner.rotation.z = 0
 	for n in notes:
 		var z: float = -(n.t + LEAD - t) * SPEED
 		n.node.position.z = z
-		n.node.visible = z > -90 and z < (8 + L if n.kind == "rail" else 8.0)
+		var length: float = L if n.kind == "rail" else L / 2 if n.kind == "wall" else 0.0
+		n.node.visible = z > -90 and z < 3 + length and not (n.kind == "orb" and n.done and n.hit <= 0.14)
 		if not n.done and t > n.t + (LEAD if n.kind in ["lane", "pad"] else 0.14):
 			_judge(n)
 		if n.kind == "rail" and n.done and n.hit <= 0.14 and lane == n.lane and z >= 0 and z < L:
@@ -353,8 +371,15 @@ func _process(delta: float) -> void:
 			if t >= n.t + grind_beat * BEAT and grind_beat < 4:
 				grind_beat += 1
 				_add(100)
+		if n.kind == "wall" and n.done and n.hit <= 0.14 and lane == n.lane and z >= 0 and z < length:
+			height = 1.4
+			runner.rotation.z = (n.lane - 1) * 0.6
+			if t >= n.t + grind_beat * BEAT and grind_beat < 2:
+				grind_beat += 1
+				_add(100)
 	runner.position.x = lerpf(runner.position.x, (lane - 1) * 2.4, minf(1.0, delta * 15))
 	runner.position.y = height
+	runner.scale.z = 2.0 if dash > 0 else 1.0
 	runner.scale.y = 0.5 if slide > 0 else 0.75 if grinding else 1.0
 	for b in city:
 		b.position.z += SPEED * delta
@@ -421,6 +446,7 @@ func _world() -> void:
 	cam.position = Vector3(0, 5, 7.5)
 	cam.rotation_degrees.x = -12
 	cam.fov = 70
+	cam.v_offset = -1.6
 	add_child(cam)
 	_box(self, Vector3(7.6, 0.4, 200), Vector3(0, -0.2, -90), Color("14142a"))
 	for x in [-3.6, -1.2, 1.2, 3.6]:

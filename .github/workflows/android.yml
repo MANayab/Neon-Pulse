@@ -17,6 +17,18 @@ jobs:
           mkdir -p ~/.config ~/.local/share/godot builds
           cp -r /root/.config/godot ~/.config/
           ln -s /root/.local/share/godot/export_templates ~/.local/share/godot/export_templates
+      - name: Set version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            V=${GITHUB_REF_NAME#v}
+            CODE=$(echo "$V" | awk -F. '{print $1*10000+$2*100+$3}')
+          else
+            V=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+            CODE=$GITHUB_RUN_NUMBER
+          fi
+          sed -i "s/^version\/code=.*/version\/code=$CODE/; s/^version\/name=.*/version\/name=\"$V\"/" export_presets.cfg
+          echo "APK=builds/NeonPulse-$V.apk" >> "$GITHUB_ENV"
+          awk -v h="## $V" '$0==h{f=1;next} /^## /{f=0} f' CHANGELOG.md > release.md
       - name: Build APK (release if secrets exist, else debug)
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -27,17 +39,18 @@ jobs:
           if [ -n "$KS_B64" ] && [ -n "$GODOT_ANDROID_KEYSTORE_RELEASE_USER" ] && [ -n "$GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD" ]; then
             echo "$KS_B64" | base64 -d > /tmp/release.keystore
             export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/tmp/release.keystore
-            godot --headless --export-release Android builds/neon-pulse.apk
+            godot --headless --export-release Android "$APK"
           else
             echo "::warning::Signing secrets missing, building a debug-signed APK"
-            godot --headless --export-debug Android builds/neon-pulse.apk
+            godot --headless --export-debug Android "$APK"
           fi
-          test -s builds/neon-pulse.apk
+          test "$(stat -c%s "$APK")" -ge 5242880
       - uses: actions/upload-artifact@v4
         with:
           name: neon-pulse-apk
-          path: builds/neon-pulse.apk
+          path: ${{ env.APK }}
       - if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: builds/neon-pulse.apk
+          files: ${{ env.APK }}
+          body_path: release.md

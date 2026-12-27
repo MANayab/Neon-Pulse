@@ -22,6 +22,8 @@ func _top() -> float:
 
 func jump_pos() -> Vector2: return _area() - Vector2(200, 270)
 func slide_pos() -> Vector2: return _area() - Vector2(460, 180)
+func dash_pos() -> Vector2: return _area() - Vector2(110, 510)
+func grab_pos() -> Vector2: return _area() - Vector2(410, 390)
 func pause_pos() -> Vector2: return Vector2(_area().x - 75, _top() + 50)
 func gear_pos() -> Vector2: return Vector2(_area().x - 200, _top() + 50)
 func haptic_rect() -> Rect2: return Rect2(_area() / 2 + Vector2(-300, 120), Vector2(600, 120))
@@ -81,6 +83,9 @@ func _draw() -> void:
 	_ring(s, 90 + 4 * beat, PINK)
 	draw_polyline(PackedVector2Array([s + Vector2(-30, -40), s + Vector2(0, -20), s + Vector2(30, -40)]), PINK, 9, true)
 	_text("SLIDE", s + Vector2(-90, 35), 34, Color.WHITE, 180)
+	for item in [[dash_pos(), "DASH", GOLD], [grab_pos(), "TAP", CYAN]]:
+		_ring(item[0], 80 + 4 * beat, item[2])
+		_text(item[1], item[0] + Vector2(-90, 14), 40, Color.WHITE, 180)
 	var stick := Vector2(200, _area().y - 250)
 	_ring(stick, 120, PINK)
 	_ring(stick + knob, 52, CYAN)
