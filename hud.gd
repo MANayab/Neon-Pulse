@@ -26,7 +26,6 @@ func dash_pos() -> Vector2: return _area() - Vector2(110, 510)
 func grab_pos() -> Vector2: return _area() - Vector2(410, 390)
 func pause_pos() -> Vector2: return Vector2(_area().x - 75, _top() + 50)
 func gear_pos() -> Vector2: return Vector2(_area().x - 200, _top() + 50)
-func haptic_rect() -> Rect2: return Rect2(_area() / 2 + Vector2(-300, 120), Vector2(600, 120))
 
 func _text(text: String, pos: Vector2, font_size: int, color: Color, width := -1.0) -> void:
 	var font := ThemeDB.fallback_font
@@ -45,12 +44,11 @@ func _draw() -> void:
 	var t: float = game._now()
 	_text("SCORE:", Vector2(30, y + 40), 36, CYAN)
 	_text(str(game.score), Vector2(30, y + 100), 60, Color.WHITE)
-	var goals := [3000, 10000, 20000, 32000, 45000]
 	for i in 5:
 		var star := PackedVector2Array()
 		for k in 10:
 			star.append(Vector2(50 + i * 48, y + 145) + Vector2.from_angle(k * PI / 5 - PI / 2) * (21 if k % 2 == 0 else 9))
-		draw_colored_polygon(star, GOLD if game.score >= goals[i] else Color(1, 1, 1, 0.2))
+		draw_colored_polygon(star, GOLD if game.score >= SaveData.GOALS[i] else Color(1, 1, 1, 0.2))
 	if game.combo > 0:
 		var boost := "  BOOST x2" if t < game.boost_until else ""
 		_text("COMBO x%d%s" % [game.combo, boost], Vector2(0, y + 220), 56, PINK, w)
@@ -90,10 +88,3 @@ func _draw() -> void:
 	_ring(stick, 120, PINK)
 	_ring(stick + knob, 52, CYAN)
 	_text("‹        ›", stick + Vector2(-120, 15), 56, PINK, 240)
-	if game.paused or game.over:
-		draw_rect(Rect2(Vector2.ZERO, _area()), Color(0, 0, 0, 0.6))
-		var title: String = "PAUSED" if game.paused else ("FAILED" if game.energy <= 0 else "CLEAR!")
-		_text(title, Vector2(0, _area().y / 2 - 80), 100, GOLD, w)
-		_text("Tap to resume" if game.paused else "Tap to play again", Vector2(0, _area().y / 2 + 30), 48, Color.WHITE, w)
-		if game.paused:
-			_text("HAPTICS: %s" % ("ON" if game.haptics else "OFF"), Vector2(0, _area().y / 2 + 195), 48, CYAN, w)

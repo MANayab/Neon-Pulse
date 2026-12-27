@@ -2,10 +2,13 @@ config_version=5
 
 [application]
 config/name="Neon Pulse"
-config/version="0.3.0"
+config/version="0.4.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.4", "Mobile")
 config/quit_on_go_back=false
+
+[autoload]
+SaveData="*res://autoload/save_data.gd"
 
 [display]
 window/size/viewport_width=1080

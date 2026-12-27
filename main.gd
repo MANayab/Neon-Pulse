@@ -25,7 +25,15 @@ var over := false
 var touch_start := {}
 var hud := preload("res://hud.gd").new()
 var paused := false
-var haptics := true
+var ui := preload("res://ui.gd").new()
+var playing := false
+var cam: Camera3D
+var orbit := 0.0
+var counts := {"PERFECT!": 0, "GREAT": 0, "GOOD": 0, "MISS": 0}
+var best_combo := 0
+static var autostart := false
+static var booted := false
+static var song_cache: AudioStreamWAV
 var boost_until := 0.0
 var judge_time := -9.0
 var grind_beat := 0
@@ -40,6 +48,11 @@ func _ready() -> void:
 	add_child(layer)
 	hud.game = self
 	layer.add_child(hud)
+	hud.hide()
+	ui.game = self
+	layer.add_child(ui)
+	cam = get_viewport().get_camera_3d()
+	runner.hide()
 	for i in 6:
 		var p := Label3D.new()
 		p.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -49,14 +62,37 @@ func _ready() -> void:
 		p.visible = false
 		add_child(p)
 		pops.append(p)
-	music.stream = _song()
 	add_child(music)
+	if autostart:
+		autostart = false
+		begin()
+	elif booted:
+		ui.menu()
+	else:
+		booted = true
+		ui.splash()
+
+func begin() -> void:
+	ui.hide_all()
+	if not song_cache:
+		ui._label("LOADING…", 80, CYAN)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		song_cache = _song()
+		ui.hide_all()
+	music.stream = song_cache
+	cam.position = Vector3(0, 5, 7.5)
+	cam.rotation_degrees = Vector3(-12, 0, 0)
+	cam.v_offset = -1.6
+	runner.show()
+	hud.show()
 	var map: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/beatmaps/charminar_nights.json"))
 	for row in map.notes:
 		var node := _make(row[1], int(row[2]))
 		node.visible = false
 		add_child(node)
 		notes.append({"t": row[0] * BEAT, "kind": row[1], "lane": int(row[2]), "node": node, "hit": 9.0, "done": false})
+	playing = true
 	music.play()
 
 func _neon(parent: Node, size: Vector3, pos: Vector3, color: Color, roll := 0.0) -> void:
@@ -263,26 +299,30 @@ func _act(a: String) -> void:
 			n.hit = absf(t - n.t)
 			break
 
-func _pause(on: bool) -> void:
-	paused = on
-	music.stream_paused = on
+func pause() -> void:
+	if not playing:
+		return
+	paused = true
+	music.stream_paused = true
 	touch_start.clear()
-	hud.queue_redraw()
+	hud.knob = Vector2.ZERO
+	ui.pause()
+
+func resume() -> void:
+	paused = false
+	music.stream_paused = false
+
+func restart(play: bool) -> void:
+	autostart = play
+	get_tree().reload_current_scene()
 
 func _unhandled_input(e: InputEvent) -> void:
 	var tap: bool = e is InputEventScreenTouch and e.pressed
-	if over:
-		if tap:
-			get_tree().reload_current_scene()
-	elif paused:
-		if tap and hud.haptic_rect().has_point(e.position):
-			haptics = not haptics
-			hud.queue_redraw()
-		elif tap:
-			_pause(false)
-	elif tap:
+	if not playing or paused or over:
+		return
+	if tap:
 		if e.position.distance_to(hud.pause_pos()) < 60 or e.position.distance_to(hud.gear_pos()) < 60:
-			_pause(true)
+			pause()
 		elif e.position.distance_to(hud.jump_pos()) < 170:
 			_act("jump")
 		elif e.position.distance_to(hud.slide_pos()) < 110:
@@ -333,14 +373,16 @@ func _judge(n: Dictionary) -> void:
 		points = 100
 		word = "GOOD"
 	hud.word = word
+	counts[word] += 1
 	judge_time = _now()
 	if points == 0:
 		combo = 0
 		energy -= 0.15
-		if haptics:
+		if SaveData.haptics():
 			Input.vibrate_handheld(80)
 	else:
 		combo += 1
+		best_combo = maxi(best_combo, combo)
 		energy = minf(1.0, energy + 0.05)
 		_add(points)
 		if n.kind in ["rail", "wall"]:
@@ -349,6 +391,13 @@ func _judge(n: Dictionary) -> void:
 			n.node.hide()
 
 func _process(delta: float) -> void:
+	if not playing:
+		orbit += delta * 0.15
+		var target := Vector3(0, 6, -75)
+		cam.v_offset = 0
+		cam.position = target + Vector3(sin(orbit) * 34, 18, cos(orbit) * 34)
+		cam.look_at(target)
+		return
 	if over or paused:
 		return
 	var t := _now()
@@ -393,16 +442,16 @@ func _process(delta: float) -> void:
 	if energy <= 0 or t >= BARS * 4 * BEAT - 0.1:
 		over = true
 		music.stop()
-		hud.queue_redraw()
+		hud.hide()
+		if energy > 0:
+			SaveData.record(score)
+		ui.results(energy > 0)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if paused or over:
-			get_tree().quit()
-		else:
-			_pause(true)
-	elif what == NOTIFICATION_APPLICATION_PAUSED and not over:
-		_pause(true)
+		ui.back()
+	elif what == NOTIFICATION_APPLICATION_PAUSED and playing and not over and ui.screen in ["", "countdown"]:
+		pause()
 
 func _now() -> float:
 	return music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
