@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+### Added
+- PBR roof textures, soft shadows, HDR sky lighting, planar reflection, layered fog, GPU particles and colour grading.
+
 ## 1.0.0
 - First full release: three tracks, tutorial, menus, settings, saving and checkpoint continue.
 - README with screenshots and install steps; 80 MB APK limit in CI.

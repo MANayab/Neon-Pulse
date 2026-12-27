@@ -52,6 +52,7 @@ var extras: Array[Node3D] = [] # decoration that LOW switches off
 var road: MeshInstance3D
 var wet: ShaderMaterial
 var draw_distance := 90.0
+var fx: Node
 var stats := Label.new()
 var boost_until := 0.0
 var judge_time := -9.0
@@ -65,6 +66,9 @@ func _ready() -> void:
 	_world()
 	_decor()
 	_chunk_city()
+	fx = preload("res://fx.gd").new()
+	fx.game = self
+	add_child(fx)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud.game = self
@@ -127,6 +131,7 @@ func apply_settings() -> void:
 	for child in find_children("*", "MeshInstance3D", true, false):
 		if child.mesh and child.mesh.get_surface_count() > 0 and child.mesh.surface_get_material(0) in halos.values():
 			child.visible = not low
+	fx.apply(q)
 	hud.queue_redraw()
 
 func begin() -> void:
@@ -263,6 +268,7 @@ func _make(kind: String, lane_i: int) -> Node3D:
 
 func _charminar() -> void:
 	var c := Node3D.new()
+	c.name = "Charminar"
 	c.position = Vector3(0, -3, -75)
 	c.scale = Vector3.ONE * 0.85
 	add_child(c)
