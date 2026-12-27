@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+### Added
+- Continue from checkpoint; neon "NP" launcher and adaptive icons.
+### Fixed
+- A second joystick flick now works without lifting the finger.
+- The gear button opens settings.
+
 ## 0.8.0
 ### Changed
 - Far fewer draw calls (batched HUD, chunked city).

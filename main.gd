@@ -24,6 +24,7 @@ var combo := 0
 var energy := 1.0
 var over := false
 var touch_start := {}
+var flicked := {}
 var hud := preload("res://hud.gd").new()
 var paused := false
 var ui := preload("res://ui.gd").new()
@@ -43,6 +44,9 @@ var halos := {}
 var holo: Array[ShaderMaterial] = []
 var chroma := ColorRect.new()
 var aberration := 0.0
+var checkpoint := 0 # quarter of the song
+var saved_score := 0
+var saved_counts := {}
 var window_mat: Material
 var extras: Array[Node3D] = [] # decoration that LOW switches off
 var road: MeshInstance3D
@@ -157,6 +161,7 @@ func begin() -> void:
 			best += 300 * (4 if chain >= 50 else 3 if chain >= 25 else 2 if chain >= 10 else 1)
 	SaveData.goals = [0.05, 0.15, 0.3, 0.5, 0.7].map(func(f): return int(best * f))
 	apply_settings()
+	saved_counts = counts.duplicate()
 	playing = true
 	music.play()
 
@@ -433,7 +438,7 @@ func _chunk_city() -> void:
 	for c in 4:
 		_bake(chunks[c])
 		for child in chunks[c].get_children():
-			if child.mesh.surface_get_material(0) in holo:
+			if child.mesh.surface_get_material(0) is ShaderMaterial:
 				extras.append(child)
 		windows[c].shuffle() # so lower presets thin windows evenly
 		var mm := MultiMesh.new()
@@ -527,8 +532,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not playing or paused or over:
 		return
 	if tap:
-		if e.position.distance_to(hud.pause_pos()) < 60 or e.position.distance_to(hud.gear_pos()) < 60:
+		if e.position.distance_to(hud.pause_pos()) < 60:
 			pause()
+		elif e.position.distance_to(hud.gear_pos()) < 60:
+			pause()
+			ui.settings(ui.pause)
 		elif e.position.distance_to(hud.jump_pos()) < 170:
 			_act("jump")
 		elif e.position.distance_to(hud.slide_pos()) < 110:
@@ -539,19 +547,21 @@ func _unhandled_input(e: InputEvent) -> void:
 			_act("grab")
 		else:
 			touch_start[e.index] = e.position
+			flicked.erase(e.index)
 	elif e is InputEventScreenTouch:
 		touch_start.erase(e.index)
 		hud.knob = Vector2.ZERO
 	elif e is InputEventScreenDrag and touch_start.has(e.index):
 		var d: Vector2 = e.position - touch_start[e.index]
 		hud.knob = d.limit_length(60)
-		if d.length() > 70:
+		if d.length() < 35:
+			flicked.erase(e.index)
+		elif d.length() > 70 and not flicked.has(e.index):
 			if absf(d.x) > absf(d.y):
 				_act("right" if d.x > 0 else "left")
 			else:
 				_act("jump" if d.y < 0 else "slide")
-			touch_start.erase(e.index)
-			hud.knob = Vector2.ZERO
+			flicked[e.index] = true
 	elif e is InputEventKey and e.pressed and not e.echo:
 		var keys := {KEY_UP: "jump", KEY_DOWN: "slide", KEY_LEFT: "left", KEY_RIGHT: "right", KEY_D: "dash", KEY_SPACE: "grab"}
 		if keys.has(e.keycode):
@@ -656,6 +666,10 @@ func _process(delta: float) -> void:
 		ring.rotation.y += delta * 2
 		ring.scale = Vector3.ONE * pulse
 	hud.queue_redraw()
+	if energy > 0 and int(t / (BARS * BEAT)) > checkpoint:
+		checkpoint = int(t / (BARS * BEAT))
+		saved_score = score
+		saved_counts = counts.duplicate()
 	if energy <= 0 or t >= BARS * 4 * BEAT - 0.1:
 		over = true
 		music.stop()
@@ -667,6 +681,24 @@ func _process(delta: float) -> void:
 			if energy > 0:
 				SaveData.record(track, score)
 			ui.results(energy > 0)
+
+# Retry from the last quarter of the song reached, with a four-beat run-up.
+func continue_run() -> void:
+	var from := checkpoint * BARS * BEAT
+	for n in notes:
+		n.done = n.t < from
+		if not n.done:
+			n.hit = 9.0
+	score = saved_score
+	counts = saved_counts.duplicate()
+	combo = 0
+	energy = 1.0
+	boost_until = 0.0
+	judge_time = -9.0
+	over = false
+	ui.hide_all()
+	hud.show()
+	music.play(maxf(0.0, from - 4 * BEAT))
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:

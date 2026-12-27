@@ -245,6 +245,8 @@ func results(cleared: bool) -> void:
 		_button("NEXT", func():
 			game.track += 1
 			game.restart(true), GOLD)
+	if not cleared:
+		_button("CONTINUE FROM CHECKPOINT", game.continue_run, GOLD)
 	_button("RETRY", game.restart.bind(true), GOLD)
 	_button("MENU", game.restart.bind(false))
 
