@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+### Added
+- Hi-Tech Drift (128 BPM) and Neon Monsoon (140 BPM), 3-star unlocks, per-track stars, NEXT button and a first-run tutorial.
+
 ## 0.4.0
 ### Added
 - Splash, main menu, track select, settings (haptics), credits, pause menu with 3-2-1 countdown, results screen, saved best score and stars, Android back button.

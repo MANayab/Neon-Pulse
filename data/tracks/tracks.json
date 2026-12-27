@@ -1,0 +1,6 @@
+[
+{"key":"charminar","name":"Charminar Nights","level":"Easy","bpm":110,"bars":44,"map":"charminar_nights","bass":[55,55,65.4,49],"arp":0.0},
+{"key":"drift","name":"Hi-Tech Drift","level":"Medium","bpm":128,"bars":52,"map":"hi_tech_drift","bass":[65.4,65.4,77.8,58.3],"arp":0.07},
+{"key":"monsoon","name":"Neon Monsoon","level":"Hard","bpm":140,"bars":56,"map":"neon_monsoon","bass":[49,58.3,43.7,65.4],"arp":0.1},
+{"key":"tutorial","name":"Tutorial","level":"","bpm":100,"bars":13,"map":"tutorial","bass":[55,55,55,55],"arp":0.0}
+]

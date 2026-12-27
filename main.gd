@@ -1,9 +1,10 @@
 extends Node3D
 
-const BPM := 110.0
-const BEAT := 60.0 / BPM
+var BEAT := 60.0 / 110.0
 const RATE := 22050
-const BARS := 44
+var BARS := 44
+static var track := 0 # 3 is the tutorial
+static var tracks: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/tracks.json"))
 const SPEED := 16.0
 const LEAD := 0.22 # obstacle arrives this long after its beat
 const CYAN := Color("00f0ff")
@@ -33,14 +34,14 @@ var counts := {"PERFECT!": 0, "GREAT": 0, "GOOD": 0, "MISS": 0}
 var best_combo := 0
 static var autostart := false
 static var booted := false
-static var song_cache: AudioStreamWAV
+static var songs := {}
 var boost_until := 0.0
 var judge_time := -9.0
 var grind_beat := 0
 var dash := 0.0
 var pops: Array[Label3D] = []
 var pop_i := 0
-const L := 4 * BEAT * SPEED # rail length
+var L := 0.0 # rail length
 
 func _ready() -> void:
 	_world()
@@ -70,28 +71,41 @@ func _ready() -> void:
 		ui.menu()
 	else:
 		booted = true
+		if not SaveData.tutorial_done():
+			track = 3
 		ui.splash()
 
 func begin() -> void:
 	ui.hide_all()
-	if not song_cache:
+	var info: Dictionary = tracks[track]
+	BEAT = 60.0 / info.bpm
+	BARS = int(info.bars)
+	L = 4 * BEAT * SPEED
+	if not songs.has(track):
 		ui._label("LOADING…", 80, CYAN)
 		await get_tree().process_frame
 		await get_tree().process_frame
-		song_cache = _song()
+		songs[track] = _song()
 		ui.hide_all()
-	music.stream = song_cache
+	music.stream = songs[track]
 	cam.position = Vector3(0, 5, 7.5)
 	cam.rotation_degrees = Vector3(-12, 0, 0)
 	cam.v_offset = -1.6
 	runner.show()
 	hud.show()
-	var map: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/beatmaps/charminar_nights.json"))
+	var map: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/beatmaps/%s.json" % info.map))
 	for row in map.notes:
 		var node := _make(row[1], int(row[2]))
 		node.visible = false
 		add_child(node)
 		notes.append({"t": row[0] * BEAT, "kind": row[1], "lane": int(row[2]), "node": node, "hit": 9.0, "done": false})
+	var best := 0
+	var chain := 0
+	for n in notes:
+		if n.kind != "pad":
+			chain += 1
+			best += 300 * (4 if chain >= 50 else 3 if chain >= 25 else 2 if chain >= 10 else 1)
+	SaveData.goals = [0.05, 0.15, 0.3, 0.5, 0.7].map(func(f): return int(best * f))
 	playing = true
 	music.play()
 
@@ -377,7 +391,8 @@ func _judge(n: Dictionary) -> void:
 	judge_time = _now()
 	if points == 0:
 		combo = 0
-		energy -= 0.15
+		if track != 3:
+			energy -= 0.15
 		if SaveData.haptics():
 			Input.vibrate_handheld(80)
 	else:
@@ -443,9 +458,13 @@ func _process(delta: float) -> void:
 		over = true
 		music.stop()
 		hud.hide()
-		if energy > 0:
-			SaveData.record(score)
-		ui.results(energy > 0)
+		if track == 3:
+			SaveData.finish_tutorial()
+			ui.tutorial_done()
+		else:
+			if energy > 0:
+				SaveData.record(track, score)
+			ui.results(energy > 0)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -552,9 +571,11 @@ func _song() -> AudioStreamWAV:
 		var kick := sin(TAU * (50 * bt + 4 * (1 - exp(-bt * 30)))) * exp(-bt * 9)
 		var snare := randf_range(-1, 1) * exp(-bt * 20) if beat % 2 == 1 else 0.0
 		var hat := randf_range(-1, 1) * exp(-fmod(t, BEAT / 2) * 60)
-		var f: float = [55.0, 55.0, 65.4, 49.0][beat % 4]
+		var f: float = tracks[track].bass[beat % 4]
 		var bass := (fmod(t * f, 1.0) * 2 - 1) * minf(1.0, bt * 6)
-		var v := kick * 0.5 + snare * 0.2 + hat * 0.08 + bass * 0.18
+		var note: float = f * [4.0, 6.0, 8.0, 6.0][int(t / (BEAT / 4)) % 4]
+		var lead: float = signf(sin(TAU * note * t)) * tracks[track].arp * exp(-fmod(t, BEAT / 4) * 12)
+		var v := lead + kick * 0.5 + snare * 0.2 + hat * 0.08 + bass * 0.18
 		bar.encode_s16(i * 2, int(clampf(v, -1, 1) * 32000))
 	var data := PackedByteArray()
 	for i in BARS:

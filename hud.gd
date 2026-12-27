@@ -44,11 +44,11 @@ func _draw() -> void:
 	var t: float = game._now()
 	_text("SCORE:", Vector2(30, y + 40), 36, CYAN)
 	_text(str(game.score), Vector2(30, y + 100), 60, Color.WHITE)
-	for i in 5:
+	for i in (0 if game.track == 3 else 5):
 		var star := PackedVector2Array()
 		for k in 10:
 			star.append(Vector2(50 + i * 48, y + 145) + Vector2.from_angle(k * PI / 5 - PI / 2) * (21 if k % 2 == 0 else 9))
-		draw_colored_polygon(star, GOLD if game.score >= SaveData.GOALS[i] else Color(1, 1, 1, 0.2))
+		draw_colored_polygon(star, GOLD if game.score >= SaveData.goals[i] else Color(1, 1, 1, 0.2))
 	if game.combo > 0:
 		var boost := "  BOOST x2" if t < game.boost_until else ""
 		_text("COMBO x%d%s" % [game.combo, boost], Vector2(0, y + 220), 56, PINK, w)
@@ -61,6 +61,12 @@ func _draw() -> void:
 			for x in [w / 2 - 230 - i * 22, w / 2 + 220 + i * 22]:
 				draw_rect(Rect2(x, y + 328 - h / 2, 10, h), CYAN)
 	_text("%d%% REACHED" % clampi(int(100 * t / (game.BARS * 4 * game.BEAT)), 0, 100), Vector2(w - 310, y + 150), 36, CYAN)
+	if game.track == 3:
+		var hints := {"lane": "SWIPE left or right to the OPEN lane", "jump": "Tap JUMP on the beat", "slide": "Tap SLIDE on the beat", "rail": "Stay in the middle, JUMP to grind"}
+		for n in game.notes:
+			if not n.done:
+				_text(hints[n.kind], Vector2(0, y + 440), 46, Color.WHITE, w)
+				break
 	var p := pause_pos()
 	_ring(p, 48, CYAN)
 	for x in [-16, 6]:

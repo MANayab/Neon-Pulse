@@ -70,12 +70,16 @@ func splash() -> void:
 	for i in 12:
 		tw.tween_callback(func(): title.modulate = [CYAN, PINK, Color.WHITE].pick_random())
 		tw.tween_interval(0.12)
-	tw.tween_callback(menu)
+	tw.tween_callback(func():
+		if game.track == 3:
+			game.begin()
+		else:
+			menu())
 
 func menu() -> void:
 	_clear("menu", 0.2)
 	_label("NEON PULSE", 130, CYAN)
-	_button("PLAY", game.begin, GOLD)
+	_button("PLAY", func(): play(game.track % 3), GOLD)
 	_button("TRACKS", tracks)
 	_button("SETTINGS", settings.bind(menu))
 	_button("CREDITS", credits)
@@ -87,10 +91,27 @@ func menu() -> void:
 func tracks() -> void:
 	_clear("sub", 0.6)
 	_label("TRACKS", 90, CYAN)
-	_button("Charminar Nights · 110 · Easy\nBest %d   %s" % [SaveData.best(), "★".repeat(SaveData.stars()) + "☆".repeat(5 - SaveData.stars())], game.begin, GOLD)
-	for text in ["Hi-Tech Drift · 128 · Medium", "Neon Monsoon · 140 · Hard"]:
-		_button(text + "\nComing in v0.5", menu, PINK).disabled = true
+	for i in 3:
+		var info: Dictionary = game.tracks[i]
+		var open := SaveData.unlocked(i)
+		var detail := "Best %d   %s" % [SaveData.best(i), "★".repeat(SaveData.stars(i)) + "☆".repeat(5 - SaveData.stars(i))] if open else "Needs 3 stars on the previous track"
+		_button("%s · %d · %s\n%s" % [info.name, info.bpm, info.level, detail], play.bind(i), GOLD if open else PINK)
+		var last: Button = box.get_child(-1)
+		last.add_theme_font_size_override("font_size", 34)
+		last.disabled = not open
 	_button("BACK", menu)
+
+func play(i: int) -> void:
+	game.track = i
+	game.begin()
+
+func tutorial_done() -> void:
+	_clear("results", 0.8)
+	_label("YOU’RE READY!", 90, GOLD)
+	_button("PLAY", func():
+		game.track = 0
+		game.restart(true), GOLD)
+	_button("MENU", game.restart.bind(false))
 
 func settings(back: Callable) -> void:
 	_clear("sub" if back == menu else "pause_settings", 0.7)
@@ -118,7 +139,11 @@ func pause() -> void:
 	_button("RESUME", countdown, GOLD)
 	_button("RESTART", game.restart.bind(true))
 	_button("SETTINGS", settings.bind(pause))
-	_button("QUIT TO MENU", game.restart.bind(false), PINK)
+	_button("SKIP TUTORIAL" if game.track == 3 else "QUIT TO MENU", func():
+		if game.track == 3:
+			SaveData.finish_tutorial()
+			game.track = 0
+		game.restart(false), PINK)
 
 func countdown() -> void:
 	_clear("countdown")
@@ -150,6 +175,10 @@ func results(cleared: bool) -> void:
 	var total: int = maxi(1, c["PERFECT!"] + c.GREAT + c.GOOD + c.MISS)
 	var accuracy: float = 100.0 * (c["PERFECT!"] + c.GREAT * 0.66 + c.GOOD * 0.33) / total
 	_label("Max combo %d · Accuracy %d%%\nPERFECT %d   GREAT %d\nGOOD %d   MISS %d" % [game.best_combo, roundi(accuracy), c["PERFECT!"], c.GREAT, c.GOOD, c.MISS], 44, CYAN)
+	if game.track < 2 and SaveData.unlocked(game.track + 1):
+		_button("NEXT", func():
+			game.track += 1
+			game.restart(true), GOLD)
 	_button("RETRY", game.restart.bind(true), GOLD)
 	_button("MENU", game.restart.bind(false))
 
