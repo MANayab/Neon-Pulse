@@ -43,6 +43,11 @@ var halos := {}
 var holo: Array[ShaderMaterial] = []
 var chroma := ColorRect.new()
 var aberration := 0.0
+var window_mat: Material
+var extras: Array[Node3D] = [] # decoration that LOW switches off
+var road: MeshInstance3D
+var wet: ShaderMaterial
+var draw_distance := 90.0
 var stats := Label.new()
 var boost_until := 0.0
 var judge_time := -9.0
@@ -55,6 +60,7 @@ var L := 0.0 # rail length
 func _ready() -> void:
 	_world()
 	_decor()
+	_chunk_city()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud.game = self
@@ -109,6 +115,14 @@ func apply_settings() -> void:
 		for child in building.get_children():
 			if child is MultiMeshInstance3D:
 				child.multimesh.visible_instance_count = int(child.multimesh.instance_count * [0.5, 0.8, 1.0][q])
+	var low := q == 0
+	draw_distance = 50.0 if low else 90.0
+	road.material_override = null if low else wet
+	for node in extras:
+		node.visible = not low
+	for child in find_children("*", "MeshInstance3D", true, false):
+		if child.mesh and child.mesh.get_surface_count() > 0 and child.mesh.surface_get_material(0) in halos.values():
+			child.visible = not low
 	hud.queue_redraw()
 
 func begin() -> void:
@@ -142,6 +156,7 @@ func begin() -> void:
 			chain += 1
 			best += 300 * (4 if chain >= 50 else 3 if chain >= 25 else 2 if chain >= 10 else 1)
 	SaveData.goals = [0.05, 0.15, 0.3, 0.5, 0.7].map(func(f): return int(best * f))
+	apply_settings()
 	playing = true
 	music.play()
 
@@ -360,6 +375,7 @@ func _decor() -> void:
 	fall.mesh = sheet
 	fall.position = Vector3(-14, 4, -62)
 	add_child(fall)
+	extras.append(fall)
 	for color in [CYAN, PINK, GOLD]:
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("res://shaders/hologram.gdshader")
@@ -386,6 +402,53 @@ func _decor() -> void:
 	chroma.hide()
 	layer.add_child(chroma)
 
+# Regroups the 24 buildings into 4 scrolling chunks: one body mesh,
+# one window MultiMesh and one mesh per hologram colour each.
+func _chunk_city() -> void:
+	var chunks: Array[Node3D] = []
+	var windows: Array = [[], [], [], []]
+	var quad: Mesh = city[0].get_child(1).multimesh.mesh
+	window_mat = quad.material
+	for c in 4:
+		var chunk := Node3D.new()
+		chunk.position.z = -c * 30.0
+		add_child(chunk)
+		chunks.append(chunk)
+	for i in city.size():
+		var c := i / 6
+		var building := city[i]
+		var at := building.position - chunks[c].position
+		for child in building.get_children():
+			if child is MultiMeshInstance3D:
+				var mm: MultiMesh = child.multimesh
+				for w in mm.instance_count:
+					var xf := mm.get_instance_transform(w)
+					xf.origin += at
+					windows[c].append([xf, mm.get_instance_color(w)])
+			else:
+				building.remove_child(child)
+				child.position += at
+				chunks[c].add_child(child)
+		building.free()
+	for c in 4:
+		_bake(chunks[c])
+		for child in chunks[c].get_children():
+			if child.mesh.surface_get_material(0) in holo:
+				extras.append(child)
+		windows[c].shuffle() # so lower presets thin windows evenly
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = quad
+		mm.instance_count = windows[c].size()
+		for w in mm.instance_count:
+			mm.set_instance_transform(w, windows[c][w][0])
+			mm.set_instance_color(w, windows[c][w][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		chunks[c].add_child(mi)
+	city = chunks
+
 func _react(t: float, delta: float) -> void:
 	var beat := exp(-fmod(maxf(t, 0), BEAT) * 7)
 	for key in mats:
@@ -394,8 +457,7 @@ func _react(t: float, delta: float) -> void:
 			mat.emission_energy_multiplier = float(key.get_slice("/", 1)) * (0.85 + 0.45 * beat)
 	for mat in holo:
 		mat.set_shader_parameter("beat", beat * 0.5)
-	var windows: MultiMesh = city[0].get_child(1).multimesh
-	windows.mesh.material.albedo_color = Color.WHITE * (0.8 + 0.4 * beat)
+	window_mat.albedo_color = Color.WHITE * (0.8 + 0.4 * beat)
 	aberration = move_toward(aberration, 0.0, delta * 0.08)
 	chroma.visible = aberration > 0.001
 	chroma.material.set_shader_parameter("amount", aberration)
@@ -533,7 +595,7 @@ func _judge(n: Dictionary) -> void:
 		energy = minf(1.0, energy + 0.05)
 		_add(points)
 		if err <= 0.045:
-			aberration = 0.02
+			aberration = 0.02 if draw_distance > 50 else 0.0
 			AudioManager.play("ding")
 		if n.kind in ["rail", "wall"]:
 			AudioManager.play("grind")
@@ -566,7 +628,7 @@ func _process(delta: float) -> void:
 		var z: float = -(n.t + LEAD - t) * SPEED
 		n.node.position.z = z
 		var length: float = L if n.kind == "rail" else L / 2 if n.kind == "wall" else 0.0
-		n.node.visible = z > -90 and z < 3 + length and not (n.kind == "orb" and n.done and n.hit <= 0.14)
+		n.node.visible = z > -draw_distance and z < 3 + length and not (n.kind == "orb" and n.done and n.hit <= 0.14)
 		if not n.done and t > n.t + (LEAD if n.kind in ["lane", "pad"] else 0.14 * window):
 			_judge(n)
 		if n.kind == "rail" and n.done and n.hit <= 0.14 and lane == n.lane and z >= 0 and z < L:
@@ -587,7 +649,7 @@ func _process(delta: float) -> void:
 	runner.scale.y = 0.5 if slide > 0 else 0.75 if grinding else 1.0
 	for b in city:
 		b.position.z += SPEED * delta
-		if b.position.z > 10:
+		if b.position.z > 30:
 			b.position.z -= 120
 	var pulse := 1.0 + 0.2 * exp(-fmod(maxf(t, 0), BEAT) * 8)
 	for ring in get_tree().get_nodes_in_group("sigil"):
@@ -659,8 +721,8 @@ func _world() -> void:
 	cam.fov = 70
 	cam.v_offset = -1.6
 	add_child(cam)
-	var road := _box(self, Vector3(7.6, 0.4, 200), Vector3(0, -0.2, -90), Color("14142a"))
-	var wet := ShaderMaterial.new()
+	road = _box(self, Vector3(7.6, 0.4, 200), Vector3(0, -0.2, -90), Color("14142a"))
+	wet = ShaderMaterial.new()
 	wet.shader = preload("res://shaders/wet_roof.gdshader")
 	road.material_override = wet
 	for x in [-3.6, -1.2, 1.2, 3.6]:

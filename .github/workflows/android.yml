@@ -21,11 +21,10 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             V=${GITHUB_REF_NAME#v}
-            CODE=$(echo "$V" | awk -F. '{print $1*10000+$2*100+$3}')
           else
             V=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
-            CODE=$GITHUB_RUN_NUMBER
           fi
+          CODE=$(echo "$V" | awk -F. '{print $1*10000+$2*100+$3}')
           sed -i "s/^version\/code=.*/version\/code=$CODE/; s/^version\/name=.*/version\/name=\"$V\"/" export_presets.cfg
           echo "APK=builds/NeonPulse-$V.apk" >> "$GITHUB_ENV"
           awk -v h="## $V" '$0==h{f=1;next} /^## /{f=0} f' CHANGELOG.md > release.md

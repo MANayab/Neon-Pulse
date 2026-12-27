@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+### Changed
+- Far fewer draw calls (batched HUD, chunked city).
+- LOW drops halos, holograms, waterfall and wet-roof shader, and draws less far.
+### Fixed
+- `main` builds now use the same version code as their release tag.
+
 ## 0.7.0
 ### Added
 - Detailed Charminar, holograms, wet roof, waterfall, scarf and boot ribbons, PERFECT colour split, beat-reactive city.
