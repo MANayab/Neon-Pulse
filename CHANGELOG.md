@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+### Added
+- Detailed Charminar, holograms, wet roof, waterfall, scarf and boot ribbons, PERFECT colour split, beat-reactive city.
+### Changed
+- Merged meshes and shared materials to cut draw calls.
+
 ## 0.6.0
 ### Added
 - Volume sliders, sound effects, audio calibration, graphics presets, FPS overlay, assist mode, left-handed layout.

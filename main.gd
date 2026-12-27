@@ -38,6 +38,11 @@ static var songs := {}
 var offset := 0.0 # calibrated audio delay in seconds
 var window := 1.0 # assist mode widens timing
 var sun := DirectionalLight3D.new()
+var mats := {} # shared materials, so meshes can be merged and pulsed together
+var halos := {}
+var holo: Array[ShaderMaterial] = []
+var chroma := ColorRect.new()
+var aberration := 0.0
 var stats := Label.new()
 var boost_until := 0.0
 var judge_time := -9.0
@@ -49,6 +54,7 @@ var L := 0.0 # rail length
 
 func _ready() -> void:
 	_world()
+	_decor()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud.game = self
@@ -142,11 +148,14 @@ func begin() -> void:
 func _neon(parent: Node, size: Vector3, pos: Vector3, color: Color, roll := 0.0) -> void:
 	var core := _box(parent, size, pos, color, 2.5)
 	var halo := _box(core, size + Vector3.ONE * 0.16, Vector3.ZERO, color)
-	var m: StandardMaterial3D = halo.mesh.material
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color.a = 0.18
+	if not halos.has(color):
+		var h := StandardMaterial3D.new()
+		h.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		h.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		h.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		h.albedo_color = Color(color, 0.18)
+		halos[color] = h
+	halo.mesh.material = halos[color]
 	core.rotation.z = roll
 
 func _chevron(parent: Node, pos: Vector3, dir: float) -> void:
@@ -224,6 +233,12 @@ func _make(kind: String, lane_i: int) -> Node3D:
 					_neon(node, Vector3(0.12, 2.4, 0.12), Vector3(px + side, 1.2, 0), GOLD)
 				for roll in [-1.0, 1.0]:
 					_neon(node, Vector3(2.6, 0.12, 0.1), Vector3(px, 1.2, 0), GOLD, roll)
+	if kind == "pad":
+		for child in node.get_children():
+			if child.is_in_group("sigil"):
+				_bake(child)
+	else:
+		_bake(node)
 	return node
 
 func _charminar() -> void:
@@ -251,6 +266,22 @@ func _charminar() -> void:
 				_cyl(c, 1.5, 1.5, 0.4, Vector3(x, y, z), GOLD, 2.0)
 			_cyl(c, 0.1, 1.2, 1.8, Vector3(x, 20.6, z), GOLD, 1.5)
 			_cyl(c, 0.0, 0.15, 1.4, Vector3(x, 22.0, z), GOLD, 3.0)
+
+	for x in [-7.0, 7.0]:
+		for z in [-4.5, 4.5]:
+			var dome := _cyl(c, 0.0, 1.0, 1.0, Vector3(x, 19.7, z), GOLD, 1.0)
+			var ball := SphereMesh.new()
+			ball.radius = 1.15
+			ball.height = 2.1
+			ball.material = dome.mesh.material
+			dome.mesh = ball
+	for i in 9:
+		var x := -4.8 + i * 1.2
+		_box(c, Vector3(0.6, 1.3, 0.1), Vector3(x, 10.0, 3.6), Color("1a0a14"))
+		_neon(c, Vector3(0.7, 0.12, 0.1), Vector3(x, 10.75, 3.65), GOLD)
+		_box(c, Vector3(0.5, 0.8, 0.5), Vector3(x, 11.6, 4.0), stone, 0.6)
+	_cyl(c, 0.7, 0.7, 0.15, Vector3(0, 7.6, 4.2), GOLD, 2.0).rotation.x = PI / 2
+	_bake(c)
 
 func _cyl(parent: Node, top: float, bottom: float, h: float, pos: Vector3, color: Color, glow := 0.0) -> MeshInstance3D:
 	var m := _box(parent, Vector3.ONE, pos, color, glow)
@@ -284,24 +315,90 @@ func _runner() -> void:
 	for x in [-0.2, 0.2]:
 		var color: Color = PINK if x < 0 else CYAN
 		_neon(runner, Vector3(0.3, 0.1, 0.5), Vector3(x, 0.05, 0), color)
-		var trail := CPUParticles3D.new()
-		var dot := BoxMesh.new()
-		dot.size = Vector3(0.1, 0.04, 0.3)
-		var dm := StandardMaterial3D.new()
-		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		dm.albedo_color = color
-		dot.material = dm
-		trail.mesh = dot
-		trail.amount = 30
-		trail.lifetime = 0.3
-		trail.local_coords = false
-		trail.direction = Vector3.BACK
-		trail.spread = 0
-		trail.gravity = Vector3.ZERO
-		trail.initial_velocity_min = SPEED
-		trail.initial_velocity_max = SPEED
-		trail.position = Vector3(x, 0.05, 0.3)
-		runner.add_child(trail)
+	_bake(runner)
+	for r in [[Vector3(-0.2, 0.05, 0.3), 0.14, PINK], [Vector3(0.2, 0.05, 0.3), 0.14, CYAN], [Vector3(0, 1.6, 0.3), 0.22, Color("ff4fa3")]]:
+		var ribbon: MeshInstance3D = preload("res://ribbon.gd").new()
+		ribbon.source = runner
+		ribbon.local = r[0]
+		ribbon.width = r[1]
+		ribbon.color = r[2]
+		add_child(ribbon)
+
+# Merges every mesh under a node into one mesh per material to save draw calls.
+func _bake(root: Node3D) -> void:
+	var found: Array = []
+	_collect(root, Transform3D.IDENTITY, found)
+	var tools := {}
+	for item in found:
+		var mat: Material = item[0].mesh.surface_get_material(0)
+		if not tools.has(mat):
+			tools[mat] = SurfaceTool.new()
+		tools[mat].append_from(item[0].mesh, 0, item[1])
+	for item in found:
+		item[0].free()
+	for mat in tools:
+		var merged := MeshInstance3D.new()
+		merged.mesh = tools[mat].commit()
+		merged.mesh.surface_set_material(0, mat)
+		root.add_child(merged)
+
+func _collect(node: Node, xf: Transform3D, found: Array) -> void:
+	for child in node.get_children():
+		if child is Node3D:
+			var t: Transform3D = xf * child.transform
+			_collect(child, t, found)
+			if child is MeshInstance3D:
+				found.append([child, t])
+
+func _decor() -> void:
+	var fall := MeshInstance3D.new()
+	var sheet := QuadMesh.new()
+	sheet.size = Vector2(7, 26)
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://shaders/waterfall.gdshader")
+	sheet.material = water
+	fall.mesh = sheet
+	fall.position = Vector3(-14, 4, -62)
+	add_child(fall)
+	for color in [CYAN, PINK, GOLD]:
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/hologram.gdshader")
+		mat.set_shader_parameter("tint", color)
+		holo.append(mat)
+	for i in range(0, city.size(), 3):
+		var board := MeshInstance3D.new()
+		var quad := QuadMesh.new()
+		quad.size = Vector2(3.4, 4.6)
+		quad.material = holo[(i / 3) % 3]
+		board.mesh = quad
+		var side := signf(city[i].position.x)
+		board.position = Vector3(-side * 2.6, 10, 0)
+		board.rotation.y = -side * 0.9
+		city[i].add_child(board)
+	var layer := CanvasLayer.new()
+	layer.layer = 0
+	add_child(layer)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/chroma.gdshader")
+	chroma.material = mat
+	chroma.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chroma.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	chroma.hide()
+	layer.add_child(chroma)
+
+func _react(t: float, delta: float) -> void:
+	var beat := exp(-fmod(maxf(t, 0), BEAT) * 7)
+	for key in mats:
+		var mat: StandardMaterial3D = mats[key]
+		if mat.emission_enabled:
+			mat.emission_energy_multiplier = float(key.get_slice("/", 1)) * (0.85 + 0.45 * beat)
+	for mat in holo:
+		mat.set_shader_parameter("beat", beat * 0.5)
+	var windows: MultiMesh = city[0].get_child(1).multimesh
+	windows.mesh.material.albedo_color = Color.WHITE * (0.8 + 0.4 * beat)
+	aberration = move_toward(aberration, 0.0, delta * 0.08)
+	chroma.visible = aberration > 0.001
+	chroma.material.set_shader_parameter("amount", aberration)
 
 func _pop(text: String, color: Color) -> void:
 	var p := pops[pop_i]
@@ -436,6 +533,7 @@ func _judge(n: Dictionary) -> void:
 		energy = minf(1.0, energy + 0.05)
 		_add(points)
 		if err <= 0.045:
+			aberration = 0.02
 			AudioManager.play("ding")
 		if n.kind in ["rail", "wall"]:
 			AudioManager.play("grind")
@@ -447,6 +545,7 @@ func _judge(n: Dictionary) -> void:
 func _process(delta: float) -> void:
 	if stats.visible:
 		stats.text = "FPS %d\nDraws %d" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)]
+	_react(_now() if playing else Time.get_ticks_msec() / 1000.0, delta)
 	if not playing:
 		orbit += delta * 0.15
 		var target := Vector3(0, 6, -75)
@@ -528,7 +627,10 @@ func _box(parent: Node, size: Vector3, pos: Vector3, color: Color, glow := 0.0) 
 		mat.emission_enabled = true
 		mat.emission = color
 		mat.emission_energy_multiplier = glow
-	mesh.material = mat
+	var key := "%s/%s" % [color.to_html(), glow]
+	if not mats.has(key):
+		mats[key] = mat
+	mesh.material = mats[key]
 	m.mesh = mesh
 	m.position = pos
 	parent.add_child(m)
@@ -557,7 +659,10 @@ func _world() -> void:
 	cam.fov = 70
 	cam.v_offset = -1.6
 	add_child(cam)
-	_box(self, Vector3(7.6, 0.4, 200), Vector3(0, -0.2, -90), Color("14142a"))
+	var road := _box(self, Vector3(7.6, 0.4, 200), Vector3(0, -0.2, -90), Color("14142a"))
+	var wet := ShaderMaterial.new()
+	wet.shader = preload("res://shaders/wet_roof.gdshader")
+	road.material_override = wet
 	for x in [-3.6, -1.2, 1.2, 3.6]:
 		_box(self, Vector3(0.06, 0.05, 200), Vector3(x, 0.03, -90), CYAN, 2.0)
 	_charminar()

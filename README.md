@@ -20,7 +20,7 @@ Grab the latest `.apk` from the [Releases](https://github.com/MANayab/Neon-Pulse
 - **Procedural Everything**: Graphics, music, and SFX are generated in code with zero external assets
 - **Mobile-First**: Portrait two-thumb controls, 60 FPS target, under 80 MB
 
-**In v0.6:** full settings and sound effects, three tracks, a tutorial, menus, results and saving, plus wall-runs, DASH, TAP/GRAB and beat orbs, plus one 110 BPM track, jump, slide, lanes, rail-grinds, COMBO BOOST pads and synth music (no SFX yet).
+**In v0.7:** the visual polish pass, full settings and sound effects, three tracks, a tutorial, menus, results and saving, plus wall-runs, DASH, TAP/GRAB and beat orbs, plus one 110 BPM track, jump, slide, lanes, rail-grinds, COMBO BOOST pads and synth music (no SFX yet).
 
 **Controls:** swipe or use the stick to change lanes; JUMP and SLIDE on the beat. To grind, be in the rail’s lane and jump. Run over a gold pad for a x2 boost.
 
