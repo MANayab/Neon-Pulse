@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0
+- First full release: three tracks, tutorial, menus, settings, saving and checkpoint continue.
+- README with screenshots and install steps; 80 MB APK limit in CI.
+
 ## 0.9.0
 ### Added
 - Continue from checkpoint; neon "NP" launcher and adaptive icons.
