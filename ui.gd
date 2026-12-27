@@ -24,6 +24,7 @@ func _ready() -> void:
 
 func _clear(name_: String, dim := 0.35) -> void:
 	screen = name_
+	box.add_theme_constant_override("separation", 30)
 	ticket += 1
 	shade.color = Color(0.02, 0.01, 0.08, dim)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -45,7 +46,7 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 func _button(text: String, action: Callable, color := CYAN) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(640, 130)
+	b.custom_minimum_size = Vector2(640, 105)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 46)
@@ -58,6 +59,7 @@ func _button(text: String, action: Callable, color := CYAN) -> Button:
 	style.shadow_size = 14
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		b.add_theme_stylebox_override(state, style)
+	b.pressed.connect(func(): AudioManager.play("click"))
 	b.pressed.connect(action)
 	box.add_child(b)
 	return b
@@ -114,12 +116,76 @@ func tutorial_done() -> void:
 	_button("MENU", game.restart.bind(false))
 
 func settings(back: Callable) -> void:
-	_clear("sub" if back == menu else "pause_settings", 0.7)
-	_label("SETTINGS", 90, CYAN)
-	_button("HAPTICS: " + ("ON" if SaveData.haptics() else "OFF"), func():
-		SaveData.toggle_haptics()
-		settings(back))
+	_clear("sub" if back == menu else "pause_settings", 0.8)
+	box.add_theme_constant_override("separation", 16)
+	_label("SETTINGS", 70, CYAN)
+	for bus in ["Music", "SFX", "UI"]:
+		_label(bus + " volume", 34, Color.WHITE)
+		var slider := HSlider.new()
+		slider.max_value = 1.0
+		slider.step = 0.1
+		slider.value = SaveData.option("vol_" + bus, 0.8)
+		slider.custom_minimum_size = Vector2(640, 60)
+		slider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		slider.value_changed.connect(func(v):
+			SaveData.set_option("vol_" + bus, v)
+			AudioManager.set_volume(bus, v)
+			AudioManager.play("click"))
+		box.add_child(slider)
+	var quality: int = SaveData.option("quality", 1)
+	_option("GRAPHICS: " + ["LOW", "MED", "HIGH"][quality], "quality", (quality + 1) % 3, back)
+	for item in [["HAPTICS", "haptics", true], ["SHOW FPS", "fps", false], ["ASSIST MODE", "assist", false], ["LEFT-HANDED", "left", false]]:
+		var on: bool = SaveData.option(item[1], item[2])
+		_option(item[0] + (": ON" if on else ": OFF"), item[1], not on, back)
+	if back == menu:
+		_button("CALIBRATE (%d ms)" % roundi(game.offset * 1000), calibrate, GOLD)
 	_button("BACK", back)
+
+func _option(text: String, key: String, value: Variant, back: Callable) -> void:
+	_button(text, func():
+		SaveData.set_option(key, value)
+		game.apply_settings()
+		settings(back))
+
+func calibrate() -> void:
+	_clear("calibrate", 0.9)
+	var mine := ticket
+	_label("Tap on every click", 60, CYAN)
+	var status := _label("Listen for 2, then tap", 44, Color.WHITE)
+	var taps: Array[float] = []
+	var player := AudioStreamPlayer.new()
+	player.bus = "Music"
+	var click := AudioManager.tone(0.6, 0, 0, 0).data # one silent beat at 100 BPM
+	var blip := AudioManager.tone(0.04, 1500, 1500, 0).data
+	var data := PackedByteArray()
+	for i in 14:
+		data.append_array(blip)
+		data.append_array(click.slice(blip.size()))
+	var wav := AudioManager.tone(0.1, 0, 0, 0)
+	wav.data = data
+	player.stream = wav
+	var tap := _button("TAP", func():
+		var now := player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+		if now > 1.0:
+			taps.append(now - roundf(now / 0.6) * 0.6)
+			status.text = "%d taps" % taps.size(), GOLD)
+	tap.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	tap.custom_minimum_size.y = 500
+	_button("CANCEL", settings.bind(menu))
+	box.get_child(0).add_child(player) # freed with the screen
+	player.play()
+	await player.finished
+	if mine != ticket:
+		return
+	if taps.size() >= 6:
+		var total := 0.0
+		for v in taps:
+			total += v
+		SaveData.set_option("offset", clampf(total / taps.size(), -0.25, 0.25))
+		game.apply_settings()
+		settings(menu)
+	else:
+		status.text = "Too few taps. Press CANCEL and retry."
 
 func credits() -> void:
 	_clear("sub", 0.7)
@@ -188,5 +254,6 @@ func back() -> void:
 		"sub", "exit": menu()
 		"results": game.restart(false)
 		"pause": countdown()
+		"calibrate": settings(menu)
 		"countdown", "pause_settings": pause()
 		"": game.pause()

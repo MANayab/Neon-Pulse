@@ -20,10 +20,12 @@ func _top() -> float:
 		return 40.0
 	return 30.0 + DisplayServer.get_display_safe_area().position.y * _area().y / screen.y
 
-func jump_pos() -> Vector2: return _area() - Vector2(200, 270)
-func slide_pos() -> Vector2: return _area() - Vector2(460, 180)
-func dash_pos() -> Vector2: return _area() - Vector2(110, 510)
-func grab_pos() -> Vector2: return _area() - Vector2(410, 390)
+func _side(p: Vector2) -> Vector2:
+	return Vector2(_area().x - p.x, p.y) if SaveData.option("left", false) else p
+func jump_pos() -> Vector2: return _side(_area() - Vector2(200, 270))
+func slide_pos() -> Vector2: return _side(_area() - Vector2(460, 180))
+func dash_pos() -> Vector2: return _side(_area() - Vector2(110, 510))
+func grab_pos() -> Vector2: return _side(_area() - Vector2(410, 390))
 func pause_pos() -> Vector2: return Vector2(_area().x - 75, _top() + 50)
 func gear_pos() -> Vector2: return Vector2(_area().x - 200, _top() + 50)
 
@@ -90,7 +92,7 @@ func _draw() -> void:
 	for item in [[dash_pos(), "DASH", GOLD], [grab_pos(), "TAP", CYAN]]:
 		_ring(item[0], 80 + 4 * beat, item[2])
 		_text(item[1], item[0] + Vector2(-90, 14), 40, Color.WHITE, 180)
-	var stick := Vector2(200, _area().y - 250)
+	var stick := _side(Vector2(200, _area().y - 250))
 	_ring(stick, 120, PINK)
 	_ring(stick + knob, 52, CYAN)
 	_text("‹        ›", stick + Vector2(-120, 15), 56, PINK, 240)

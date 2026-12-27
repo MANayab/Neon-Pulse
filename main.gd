@@ -35,6 +35,10 @@ var best_combo := 0
 static var autostart := false
 static var booted := false
 static var songs := {}
+var offset := 0.0 # calibrated audio delay in seconds
+var window := 1.0 # assist mode widens timing
+var sun := DirectionalLight3D.new()
+var stats := Label.new()
 var boost_until := 0.0
 var judge_time := -9.0
 var grind_beat := 0
@@ -53,6 +57,15 @@ func _ready() -> void:
 	ui.game = self
 	layer.add_child(ui)
 	cam = get_viewport().get_camera_3d()
+	sun.rotation_degrees = Vector3(-55, 30, 0)
+	sun.light_energy = 0.4
+	sun.shadow_enabled = true
+	add_child(sun)
+	stats.add_theme_font_size_override("font_size", 30)
+	stats.position = Vector2(30, 450)
+	layer.add_child(stats)
+	music.bus = "Music"
+	apply_settings()
 	runner.hide()
 	for i in 6:
 		var p := Label3D.new()
@@ -74,6 +87,23 @@ func _ready() -> void:
 		if not SaveData.tutorial_done():
 			track = 3
 		ui.splash()
+
+func apply_settings() -> void:
+	offset = SaveData.option("offset", 0.0)
+	window = 1.6 if SaveData.option("assist", false) else 1.0
+	stats.visible = SaveData.option("fps", false)
+	var q: int = SaveData.option("quality", 1)
+	get_viewport().scaling_3d_scale = [0.6, 0.8, 1.0][q]
+	get_world_3d().environment.glow_enabled = q > 0
+	sun.visible = q == 2
+	for child in get_children():
+		if child is CPUParticles3D:
+			child.amount = [100, 300, 500][q]
+	for building in city:
+		for child in building.get_children():
+			if child is MultiMeshInstance3D:
+				child.multimesh.visible_instance_count = int(child.multimesh.instance_count * [0.5, 0.8, 1.0][q])
+	hud.queue_redraw()
 
 func begin() -> void:
 	ui.hide_all()
@@ -297,19 +327,22 @@ func _act(a: String) -> void:
 	var t := _now()
 	if a == "jump" and air <= 0:
 		air = 0.5
+		AudioManager.play("jump")
 		slide = 0
 	elif a == "slide":
 		slide = 0.5
+		AudioManager.play("slide")
 		air = 0
 	elif a == "dash":
 		dash = 0.45
+		AudioManager.play("dash")
 	elif a == "left" or a == "right":
 		lane = clampi(lane + (1 if a == "right" else -1), 0, 2)
 		lane_time = t
 	for n in notes:
 		var here: bool = lane == n.lane
 		var match_kind: bool = n.kind == a or (here and a == "jump" and n.kind in ["rail", "wall"]) or (here and a == "grab" and n.kind in ["rail", "orb"])
-		if not n.done and match_kind and absf(t - n.t) <= 0.14:
+		if not n.done and match_kind and absf(t - n.t) <= 0.14 * window:
 			n.hit = absf(t - n.t)
 			break
 
@@ -374,7 +407,8 @@ func _judge(n: Dictionary) -> void:
 		return
 	var err: float = n.hit
 	if n.kind == "lane" and lane == n.lane:
-		err = minf(absf(lane_time - n.t), 0.14)
+		err = minf(absf(lane_time - n.t), 0.14 * window)
+	err /= window
 	var points := 0
 	var word := "MISS"
 	if err <= 0.045:
@@ -391,7 +425,8 @@ func _judge(n: Dictionary) -> void:
 	judge_time = _now()
 	if points == 0:
 		combo = 0
-		if track != 3:
+		AudioManager.play("miss")
+		if track != 3 and window == 1.0:
 			energy -= 0.15
 		if SaveData.haptics():
 			Input.vibrate_handheld(80)
@@ -400,12 +435,18 @@ func _judge(n: Dictionary) -> void:
 		best_combo = maxi(best_combo, combo)
 		energy = minf(1.0, energy + 0.05)
 		_add(points)
+		if err <= 0.045:
+			AudioManager.play("ding")
+		if n.kind in ["rail", "wall"]:
+			AudioManager.play("grind")
 		if n.kind in ["rail", "wall"]:
 			grind_beat = 1
 		if n.kind == "orb":
 			n.node.hide()
 
 func _process(delta: float) -> void:
+	if stats.visible:
+		stats.text = "FPS %d\nDraws %d" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)]
 	if not playing:
 		orbit += delta * 0.15
 		var target := Vector3(0, 6, -75)
@@ -427,7 +468,7 @@ func _process(delta: float) -> void:
 		n.node.position.z = z
 		var length: float = L if n.kind == "rail" else L / 2 if n.kind == "wall" else 0.0
 		n.node.visible = z > -90 and z < 3 + length and not (n.kind == "orb" and n.done and n.hit <= 0.14)
-		if not n.done and t > n.t + (LEAD if n.kind in ["lane", "pad"] else 0.14):
+		if not n.done and t > n.t + (LEAD if n.kind in ["lane", "pad"] else 0.14 * window):
 			_judge(n)
 		if n.kind == "rail" and n.done and n.hit <= 0.14 and lane == n.lane and z >= 0 and z < L:
 			grinding = true
@@ -473,7 +514,7 @@ func _notification(what: int) -> void:
 		pause()
 
 func _now() -> float:
-	return music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+	return music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency() - offset
 
 func _box(parent: Node, size: Vector3, pos: Vector3, color: Color, glow := 0.0) -> MeshInstance3D:
 	var m := MeshInstance3D.new()

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+### Added
+- Volume sliders, sound effects, audio calibration, graphics presets, FPS overlay, assist mode, left-handed layout.
+
 ## 0.5.0
 ### Added
 - Hi-Tech Drift (128 BPM) and Neon Monsoon (140 BPM), 3-star unlocks, per-track stars, NEXT button and a first-run tutorial.

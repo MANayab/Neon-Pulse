@@ -14,6 +14,13 @@ func unlocked(i: int) -> bool: return i == 0 or stars(i - 1) >= 3
 func haptics() -> bool: return cfg.get_value("settings", "haptics", true)
 func tutorial_done() -> bool: return cfg.get_value("settings", "tutorial_done", false)
 
+func option(key: String, fallback: Variant) -> Variant:
+	return cfg.get_value("settings", key, fallback)
+
+func set_option(key: String, value: Variant) -> void:
+	cfg.set_value("settings", key, value)
+	cfg.save(PATH)
+
 func finish_tutorial() -> void:
 	cfg.set_value("settings", "tutorial_done", true)
 	cfg.save(PATH)
