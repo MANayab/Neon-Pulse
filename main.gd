@@ -23,37 +23,361 @@ var combo := 0
 var energy := 1.0
 var over := false
 var touch_start := {}
-var hud := {}
+var hud := preload("res://hud.gd").new()
+var paused := false
+var haptics := true
+var boost_until := 0.0
+var judge_time := -9.0
+var grind_beat := 0
+var pops: Array[Label3D] = []
+var pop_i := 0
+const L := 4 * BEAT * SPEED # rail length
 
 func _ready() -> void:
 	_world()
-	_hud()
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud.game = self
+	layer.add_child(hud)
+	for i in 6:
+		var p := Label3D.new()
+		p.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		p.font_size = 64
+		p.outline_size = 24
+		p.no_depth_test = true
+		p.visible = false
+		add_child(p)
+		pops.append(p)
 	music.stream = _song()
 	add_child(music)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var open := 1
-	for b in range(8, BARS * 4 - 2, 2):
+	var b := 12
+	var i := 0
+	while b < BARS * 4 - 8:
 		var kind: String = ["jump", "slide", "lane"][rng.randi() % 3]
-		if kind == "lane":
-			open = (open + 1 + rng.randi() % 2) % 3
-		var node := Node3D.new()
-		for l in 3:
-			if kind == "lane" and l == open:
-				continue
-			var size := Vector3(2, 0.7, 0.5)
-			var y := 0.35
-			if kind == "slide":
-				size.y = 0.5
-				y = 1.7
-			elif kind == "lane":
-				size.y = 2.6
-				y = 1.3
-			_box(node, size, Vector3((l - 1) * 2.4, y, 0), {"jump": CYAN, "slide": PINK, "lane": GOLD}[kind], 1.5)
+		if i % 8 == 4:
+			kind = "rail"
+		elif i % 12 == 9:
+			kind = "pad"
+		var l := rng.randi() % 3
+		var node := _make(kind, l)
 		node.visible = false
 		add_child(node)
-		notes.append({"t": b * BEAT, "kind": kind, "open": open, "node": node, "hit": 9.0, "done": false})
+		notes.append({"t": b * BEAT, "kind": kind, "lane": l, "node": node, "hit": 9.0, "done": false})
+		b += 6 if kind == "rail" else 2
+		i += 1
 	music.play()
+
+func _neon(parent: Node, size: Vector3, pos: Vector3, color: Color, roll := 0.0) -> void:
+	var core := _box(parent, size, pos, color, 2.5)
+	var halo := _box(core, size + Vector3.ONE * 0.16, Vector3.ZERO, color)
+	var m: StandardMaterial3D = halo.mesh.material
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color.a = 0.18
+	core.rotation.z = roll
+
+func _chevron(parent: Node, pos: Vector3, dir: float) -> void:
+	for side in [-1, 1]:
+		_neon(parent, Vector3(0.45, 0.1, 0.08), pos + Vector3(side * 0.16, 0, 0), Color.WHITE, -side * dir * 0.7)
+
+func _make(kind: String, lane_i: int) -> Node3D:
+	var node := Node3D.new()
+	var x := (lane_i - 1) * 2.4
+	if kind == "rail":
+		var path := Path3D.new()
+		path.curve = Curve3D.new()
+		for p in [Vector2(0, 0.3), Vector2(6, 1.5), Vector2(L - 6, 1.5), Vector2(L, 0.3)]:
+			path.curve.add_point(Vector3(x, p.y, -p.x))
+		node.add_child(path)
+		for side in [-0.35, 0.35]:
+			var rail := CSGPolygon3D.new()
+			rail.polygon = PackedVector2Array([Vector2(side - 0.07, -0.14), Vector2(side - 0.07, 0), Vector2(side + 0.07, 0), Vector2(side + 0.07, -0.14)])
+			rail.mode = CSGPolygon3D.MODE_PATH
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = CYAN if side < 0 else PINK
+			mat.emission_enabled = true
+			mat.emission = mat.albedo_color
+			mat.emission_energy_multiplier = 2.5
+			rail.material = mat
+			path.add_child(rail)
+			rail.path_node = NodePath("..")
+	elif kind == "pad":
+		for r in [0.0, PI / 4]:
+			var ring := Node3D.new()
+			ring.position = Vector3(x, 0.08, 0)
+			ring.rotation.y = r
+			ring.add_to_group("sigil")
+			node.add_child(ring)
+			for k in [-0.8, 0.8]:
+				_neon(ring, Vector3(1.6, 0.05, 0.1), Vector3(0, 0, k), GOLD)
+				_neon(ring, Vector3(0.1, 0.05, 1.6), Vector3(k, 0, 0), CYAN)
+		var text := Label3D.new()
+		text.text = "COMBO\nBOOST"
+		text.font_size = 80
+		text.modulate = GOLD
+		text.position = Vector3(x, 1.6, 0)
+		node.add_child(text)
+	else:
+		for l in 3:
+			var px := (l - 1) * 2.4
+			if kind == "jump":
+				_neon(node, Vector3(1.6, 0.14, 0.2), Vector3(px, 0.75, 0), CYAN)
+				_neon(node, Vector3(1.6, 0.08, 0.1), Vector3(px, 0.1, 0), CYAN)
+				_chevron(node, Vector3(px, 0.42, 0), 1)
+			elif kind == "slide":
+				_neon(node, Vector3(1.6, 0.6, 0.1), Vector3(px, 1.8, 0), Color("6a0a70"))
+				_neon(node, Vector3(1.7, 0.12, 0.2), Vector3(px, 1.45, 0), PINK)
+				for side in [-0.82, 0.82]:
+					_neon(node, Vector3(0.07, 2.1, 0.07), Vector3(px + side, 1.05, 0), PINK)
+				_chevron(node, Vector3(px, 1.82, 0.12), -1)
+			elif l != lane_i:
+				for side in [-0.75, 0.75]:
+					_neon(node, Vector3(0.12, 2.4, 0.12), Vector3(px + side, 1.2, 0), GOLD)
+				for roll in [-1.0, 1.0]:
+					_neon(node, Vector3(2.6, 0.12, 0.1), Vector3(px, 1.2, 0), GOLD, roll)
+	return node
+
+func _charminar() -> void:
+	var c := Node3D.new()
+	c.position = Vector3(0, -3, -75)
+	c.scale = Vector3.ONE * 0.85
+	add_child(c)
+	var stone := Color("a8641c")
+	_box(c, Vector3(12, 9, 8), Vector3(0, 4.5, 0), stone, 0.6)
+	for y in [0.2, 9.0, 11.0]:
+		_neon(c, Vector3(13, 0.3, 8.4), Vector3(0, y, 0), GOLD)
+	_box(c, Vector3(11, 2, 7), Vector3(0, 10, 0), stone, 0.4)
+	for x in [-3.8, 0.0, 3.8]:
+		var w := 3.6 if x == 0.0 else 2.0
+		var h := 5.5 if x == 0.0 else 3.8
+		_box(c, Vector3(w, h, 0.2), Vector3(x, h / 2, 4.1), Color("1a0a14"))
+		var arch := _cyl(c, w / 2, w / 2, 0.2, Vector3(x, h, 4.1), Color("1a0a14"))
+		arch.rotation.x = PI / 2
+		for side in [-w / 2, w / 2]:
+			_neon(c, Vector3(0.15, h, 0.15), Vector3(x + side, h / 2, 4.3), GOLD)
+	for x in [-7.0, 7.0]:
+		for z in [-4.5, 4.5]:
+			_cyl(c, 0.8, 1.1, 19, Vector3(x, 9.5, z), stone, 0.7)
+			for y in [9.0, 14.0, 19.0]:
+				_cyl(c, 1.5, 1.5, 0.4, Vector3(x, y, z), GOLD, 2.0)
+			_cyl(c, 0.1, 1.2, 1.8, Vector3(x, 20.6, z), GOLD, 1.5)
+			_cyl(c, 0.0, 0.15, 1.4, Vector3(x, 22.0, z), GOLD, 3.0)
+
+func _cyl(parent: Node, top: float, bottom: float, h: float, pos: Vector3, color: Color, glow := 0.0) -> MeshInstance3D:
+	var m := _box(parent, Vector3.ONE, pos, color, glow)
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top
+	mesh.bottom_radius = bottom
+	mesh.height = h
+	mesh.material = m.mesh.material
+	m.mesh = mesh
+	return m
+
+func _runner() -> void:
+	add_child(runner)
+	var sh := Shader.new()
+	sh.code = "shader_type spatial; void fragment(){ ALBEDO=vec3(0.08,0.08,0.16); EMISSION=vec3(0.0,0.9,1.0)*pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),4.0)*0.8; }"
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	for p in [[0.36, 1.0, Vector3(0, 1.15, 0)], [0.27, 0.55, Vector3(0, 1.82, 0)], [0.15, 0.8, Vector3(-0.2, 0.42, 0)], [0.15, 0.8, Vector3(0.2, 0.42, 0)], [0.11, 0.8, Vector3(-0.48, 1.2, 0)], [0.11, 0.8, Vector3(0.48, 1.2, 0)]]:
+		var m := MeshInstance3D.new()
+		var cap := CapsuleMesh.new()
+		cap.radius = p[0]
+		cap.height = p[1]
+		cap.material = mat
+		m.mesh = cap
+		m.position = p[2]
+		runner.add_child(m)
+	_cyl(runner, 0.0, 0.34, 0.45, Vector3(0, 2.12, 0), Color("3a1460"), 0.6)
+	_neon(runner, Vector3(0.07, 0.75, 0.05), Vector3(0, 1.18, 0.37), CYAN)
+	_neon(runner, Vector3(0.5, 0.06, 0.05), Vector3(0, 1.5, 0.35), PINK)
+	_neon(runner, Vector3(0.34, 0.06, 0.05), Vector3(0, 1.95, 0.26), PINK)
+	for x in [-0.2, 0.2]:
+		var color: Color = PINK if x < 0 else CYAN
+		_neon(runner, Vector3(0.3, 0.1, 0.5), Vector3(x, 0.05, 0), color)
+		var trail := CPUParticles3D.new()
+		var dot := BoxMesh.new()
+		dot.size = Vector3(0.1, 0.04, 0.3)
+		var dm := StandardMaterial3D.new()
+		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		dm.albedo_color = color
+		dot.material = dm
+		trail.mesh = dot
+		trail.amount = 30
+		trail.lifetime = 0.3
+		trail.local_coords = false
+		trail.direction = Vector3.BACK
+		trail.spread = 0
+		trail.gravity = Vector3.ZERO
+		trail.initial_velocity_min = SPEED
+		trail.initial_velocity_max = SPEED
+		trail.position = Vector3(x, 0.05, 0.3)
+		runner.add_child(trail)
+
+func _pop(text: String, color: Color) -> void:
+	var p := pops[pop_i]
+	pop_i = (pop_i + 1) % pops.size()
+	p.text = text
+	p.modulate = color
+	p.outline_modulate = Color.BLACK
+	p.position = runner.position + Vector3(1.3, 1.8, 0)
+	p.visible = true
+	var tw := p.create_tween()
+	tw.tween_property(p, "position:y", p.position.y + 1.2, 0.6)
+	tw.parallel().tween_property(p, "modulate:a", 0.0, 0.6)
+	tw.parallel().tween_property(p, "outline_modulate:a", 0.0, 0.6)
+
+func _add(points: int) -> void:
+	var mult := 4 if combo >= 50 else 3 if combo >= 25 else 2 if combo >= 10 else 1
+	if _now() < boost_until:
+		mult *= 2
+	score += points * mult
+	_pop("+%d BEAT" % (points * mult), GOLD)
+
+func _act(a: String) -> void:
+	var t := _now()
+	if a == "jump" and air <= 0:
+		air = 0.5
+		slide = 0
+	elif a == "slide":
+		slide = 0.5
+		air = 0
+	elif a == "left" or a == "right":
+		lane = clampi(lane + (1 if a == "right" else -1), 0, 2)
+		lane_time = t
+	for n in notes:
+		var match_kind: bool = n.kind == a or (n.kind == "rail" and a == "jump" and lane == n.lane)
+		if not n.done and match_kind and absf(t - n.t) <= 0.14:
+			n.hit = absf(t - n.t)
+			break
+
+func _pause(on: bool) -> void:
+	paused = on
+	music.stream_paused = on
+	touch_start.clear()
+	hud.queue_redraw()
+
+func _unhandled_input(e: InputEvent) -> void:
+	var tap: bool = e is InputEventScreenTouch and e.pressed
+	if over:
+		if tap:
+			get_tree().reload_current_scene()
+	elif paused:
+		if tap and hud.haptic_rect().has_point(e.position):
+			haptics = not haptics
+			hud.queue_redraw()
+		elif tap:
+			_pause(false)
+	elif tap:
+		if e.position.distance_to(hud.pause_pos()) < 60 or e.position.distance_to(hud.gear_pos()) < 60:
+			_pause(true)
+		elif e.position.distance_to(hud.jump_pos()) < 170:
+			_act("jump")
+		elif e.position.distance_to(hud.slide_pos()) < 110:
+			_act("slide")
+		else:
+			touch_start[e.index] = e.position
+	elif e is InputEventScreenTouch:
+		touch_start.erase(e.index)
+		hud.knob = Vector2.ZERO
+	elif e is InputEventScreenDrag and touch_start.has(e.index):
+		var d: Vector2 = e.position - touch_start[e.index]
+		hud.knob = d.limit_length(60)
+		if d.length() > 70:
+			if absf(d.x) > absf(d.y):
+				_act("right" if d.x > 0 else "left")
+			else:
+				_act("jump" if d.y < 0 else "slide")
+			touch_start.erase(e.index)
+			hud.knob = Vector2.ZERO
+	elif e is InputEventKey and e.pressed and not e.echo:
+		var keys := {KEY_UP: "jump", KEY_DOWN: "slide", KEY_LEFT: "left", KEY_RIGHT: "right"}
+		if keys.has(e.keycode):
+			_act(keys[e.keycode])
+
+func _judge(n: Dictionary) -> void:
+	n.done = true
+	if n.kind == "pad":
+		if lane == n.lane:
+			boost_until = _now() + 8 * BEAT
+			_pop("COMBO BOOST", CYAN)
+		return
+	var err: float = n.hit
+	if n.kind == "lane" and lane == n.lane:
+		err = minf(absf(lane_time - n.t), 0.14)
+	var points := 0
+	var word := "MISS"
+	if err <= 0.045:
+		points = 300
+		word = "PERFECT!"
+	elif err <= 0.09:
+		points = 200
+		word = "GREAT"
+	elif err <= 0.14:
+		points = 100
+		word = "GOOD"
+	hud.word = word
+	judge_time = _now()
+	if points == 0:
+		combo = 0
+		energy -= 0.15
+		if haptics:
+			Input.vibrate_handheld(80)
+	else:
+		combo += 1
+		energy = minf(1.0, energy + 0.05)
+		_add(points)
+		if n.kind == "rail":
+			grind_beat = 1
+
+func _process(delta: float) -> void:
+	if over or paused:
+		return
+	var t := _now()
+	air -= delta
+	slide -= delta
+	var height := sin(clampf(air / 0.5, 0, 1) * PI) * 1.8
+	var grinding := false
+	for n in notes:
+		var z: float = -(n.t + LEAD - t) * SPEED
+		n.node.position.z = z
+		n.node.visible = z > -90 and z < (8 + L if n.kind == "rail" else 8.0)
+		if not n.done and t > n.t + (LEAD if n.kind in ["lane", "pad"] else 0.14):
+			_judge(n)
+		if n.kind == "rail" and n.done and n.hit <= 0.14 and lane == n.lane and z >= 0 and z < L:
+			grinding = true
+			height = maxf(height, 0.3 + clampf(minf(z, L - z) / 6, 0, 1) * 1.2)
+			if t >= n.t + grind_beat * BEAT and grind_beat < 4:
+				grind_beat += 1
+				_add(100)
+	runner.position.x = lerpf(runner.position.x, (lane - 1) * 2.4, minf(1.0, delta * 15))
+	runner.position.y = height
+	runner.scale.y = 0.5 if slide > 0 else 0.75 if grinding else 1.0
+	for b in city:
+		b.position.z += SPEED * delta
+		if b.position.z > 10:
+			b.position.z -= 120
+	var pulse := 1.0 + 0.2 * exp(-fmod(maxf(t, 0), BEAT) * 8)
+	for ring in get_tree().get_nodes_in_group("sigil"):
+		ring.rotation.y += delta * 2
+		ring.scale = Vector3.ONE * pulse
+	hud.queue_redraw()
+	if energy <= 0 or t >= BARS * 4 * BEAT - 0.1:
+		over = true
+		music.stop()
+		hud.queue_redraw()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if paused or over:
+			get_tree().quit()
+		else:
+			_pause(true)
+	elif what == NOTIFICATION_APPLICATION_PAUSED and not over:
+		_pause(true)
 
 func _now() -> float:
 	return music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
@@ -83,7 +407,10 @@ func _world() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("5a4a9a")
 	env.glow_enabled = true
-	env.glow_bloom = 0.2
+	env.glow_bloom = 0.12
+	env.glow_intensity = 0.9
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.fog_enabled = true
 	env.fog_light_color = Color("1b1040")
 	env.fog_density = 0.008
@@ -92,29 +419,13 @@ func _world() -> void:
 	add_child(we)
 	var cam := Camera3D.new()
 	cam.position = Vector3(0, 5, 7.5)
-	cam.rotation_degrees.x = -18
+	cam.rotation_degrees.x = -12
 	cam.fov = 70
 	add_child(cam)
 	_box(self, Vector3(7.6, 0.4, 200), Vector3(0, -0.2, -90), Color("14142a"))
 	for x in [-3.6, -1.2, 1.2, 3.6]:
 		_box(self, Vector3(0.06, 0.05, 200), Vector3(x, 0.03, -90), CYAN, 2.0)
-	# Charminar: base, arches, four minarets with domes
-	var c := Node3D.new()
-	c.position = Vector3(0, -2, -110)
-	add_child(c)
-	_box(c, Vector3(16, 11, 10), Vector3(0, 5.5, 0), GOLD, 0.5)
-	_box(c, Vector3(6, 8, 0.2), Vector3(0, 4, 5.1), Color("2a1420"))
-	for x in [-8, 8]:
-		for z in [-5, 5]:
-			_box(c, Vector3(2, 24, 2), Vector3(x, 12, z), GOLD, 0.7)
-			var dome := MeshInstance3D.new()
-			var s := SphereMesh.new()
-			s.radius = 1.6
-			s.height = 3.2
-			s.material = c.get_child(0).mesh.material
-			dome.mesh = s
-			dome.position = Vector3(x, 25, z)
-			c.add_child(dome)
+	_charminar()
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.5, 0.7)
 	var wm := StandardMaterial3D.new()
@@ -153,140 +464,7 @@ func _world() -> void:
 	rain.initial_velocity_max = 22
 	rain.position = Vector3(0, 12, -8)
 	add_child(rain)
-	add_child(runner)
-	_box(runner, Vector3(0.7, 0.9, 0.4), Vector3(0, 1.1, 0), Color("22223a"))
-	_box(runner, Vector3(0.45, 0.45, 0.45), Vector3(0, 1.8, 0), Color("33335a"))
-	_box(runner, Vector3(0.08, 0.9, 0.45), Vector3(0, 1.1, 0), CYAN, 2.0)
-	for x in [-0.2, 0.2]:
-		_box(runner, Vector3(0.22, 0.6, 0.25), Vector3(x, 0.35, 0), Color("22223a"))
-		_box(runner, Vector3(0.28, 0.1, 0.45), Vector3(x, 0.05, 0), PINK, 3.0)
-
-func _label(layer: Node, pos: Vector2, size: int, color: Color, text := "") -> Label:
-	var l := Label.new()
-	l.position = pos
-	l.text = text
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_constant_override("outline_size", 8)
-	l.add_theme_color_override("font_outline_color", Color("1b1040"))
-	layer.add_child(l)
-	return l
-
-func _hud() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	var h := get_viewport().get_visible_rect().size.y
-	hud.score = _label(layer, Vector2(40, 90), 56, CYAN)
-	hud.combo = _label(layer, Vector2(420, 90), 56, PINK)
-	hud.judge = _label(layer, Vector2(360, 300), 80, GOLD)
-	var bar := ColorRect.new()
-	bar.position = Vector2(340, 180)
-	bar.color = CYAN
-	layer.add_child(bar)
-	hud.bar = bar
-	hud.slide = _label(layer, Vector2(520, h - 260), 60, PINK, "SLIDE")
-	hud.jump = _label(layer, Vector2(800, h - 280), 80, CYAN, "JUMP")
-
-func _act(a: String) -> void:
-	var t := _now()
-	if a == "jump" and air <= 0:
-		air = 0.5
-		slide = 0
-	elif a == "slide":
-		slide = 0.5
-		air = 0
-	elif a == "left" or a == "right":
-		lane = clampi(lane + (1 if a == "right" else -1), 0, 2)
-		lane_time = t
-	for n in notes:
-		if not n.done and n.kind == a and absf(t - n.t) <= 0.14:
-			n.hit = absf(t - n.t)
-			break
-
-func _unhandled_input(e: InputEvent) -> void:
-	if over:
-		if e is InputEventScreenTouch and e.pressed:
-			get_tree().reload_current_scene()
-		return
-	if e is InputEventScreenTouch and e.pressed:
-		if hud.jump.get_global_rect().grow(60).has_point(e.position):
-			_act("jump")
-		elif hud.slide.get_global_rect().grow(60).has_point(e.position):
-			_act("slide")
-		else:
-			touch_start[e.index] = e.position
-	elif e is InputEventScreenDrag and touch_start.has(e.index):
-		var d: Vector2 = e.position - touch_start[e.index]
-		if d.length() > 70:
-			if absf(d.x) > absf(d.y):
-				_act("right" if d.x > 0 else "left")
-			else:
-				_act("jump" if d.y < 0 else "slide")
-			touch_start.erase(e.index)
-	elif e is InputEventKey and e.pressed and not e.echo:
-		var keys := {KEY_UP: "jump", KEY_DOWN: "slide", KEY_LEFT: "left", KEY_RIGHT: "right"}
-		if keys.has(e.keycode):
-			_act(keys[e.keycode])
-
-func _judge(n: Dictionary) -> void:
-	n.done = true
-	var err: float = n.hit
-	if n.kind == "lane":
-		err = 9.0
-		if lane == n.open:
-			err = minf(absf(lane_time - n.t), 0.14)
-	var points := 0
-	var word := "MISS"
-	if err <= 0.045:
-		points = 300
-		word = "PERFECT!"
-	elif err <= 0.09:
-		points = 200
-		word = "GREAT"
-	elif err <= 0.14:
-		points = 100
-		word = "GOOD"
-	hud.judge.text = word
-	if points == 0:
-		combo = 0
-		energy -= 0.2
-		Input.vibrate_handheld(80)
-	else:
-		combo += 1
-		energy = minf(1.0, energy + 0.05)
-		var mult := 4 if combo >= 50 else 3 if combo >= 25 else 2 if combo >= 10 else 1
-		score += points * mult
-
-func _process(delta: float) -> void:
-	if over:
-		return
-	var t := _now()
-	air -= delta
-	slide -= delta
-	runner.position.x = lerpf(runner.position.x, (lane - 1) * 2.4, minf(1.0, delta * 15))
-	runner.position.y = sin(clampf(air / 0.5, 0, 1) * PI) * 1.8
-	runner.scale.y = 0.5 if slide > 0 else 1.0
-	for b in city:
-		b.position.z += SPEED * delta
-		if b.position.z > 10:
-			b.position.z -= 120
-	for n in notes:
-		var z: float = -(n.t + LEAD - t) * SPEED
-		n.node.position.z = z
-		n.node.visible = z > -90 and z < 8
-		if not n.done and t > n.t + (LEAD if n.kind == "lane" else 0.14):
-			_judge(n)
-	hud.score.text = "SCORE\n%d" % score
-	hud.combo.text = "x%d" % combo
-	hud.bar.size = Vector2(400 * maxf(energy, 0), 24)
-	if energy <= 0 or t >= BARS * 4 * BEAT - 0.1:
-		over = true
-		music.stop()
-		hud.judge.text = "FAILED\nTap to retry" if energy <= 0 else "CLEAR!\nTap to replay"
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		get_tree().quit()
+	_runner()
 
 func _song() -> AudioStreamWAV:
 	var bar := PackedByteArray()

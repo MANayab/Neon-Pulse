@@ -17,10 +17,21 @@ jobs:
           mkdir -p ~/.config ~/.local/share/godot builds
           cp -r /root/.config/godot ~/.config/
           ln -s /root/.local/share/godot/export_templates ~/.local/share/godot/export_templates
-      - name: Build APK (debug-signed)
+      - name: Build APK (release if secrets exist, else debug)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           godot --headless --import
-          godot --headless --export-debug Android builds/neon-pulse.apk
+          if [ -n "$KS_B64" ] && [ -n "$GODOT_ANDROID_KEYSTORE_RELEASE_USER" ] && [ -n "$GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD" ]; then
+            echo "$KS_B64" | base64 -d > /tmp/release.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/tmp/release.keystore
+            godot --headless --export-release Android builds/neon-pulse.apk
+          else
+            echo "::warning::Signing secrets missing, building a debug-signed APK"
+            godot --headless --export-debug Android builds/neon-pulse.apk
+          fi
           test -s builds/neon-pulse.apk
       - uses: actions/upload-artifact@v4
         with:
